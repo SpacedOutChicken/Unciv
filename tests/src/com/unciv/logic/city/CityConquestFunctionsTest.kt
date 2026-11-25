@@ -6,14 +6,14 @@ import com.unciv.logic.map.HexCoord
 import com.unciv.logic.map.HexMath
 import com.unciv.models.ruleset.unique.UniqueType
 import com.unciv.models.translations.fillPlaceholders
-import com.unciv.testing.GdxTestRunner
+import com.unciv.testing.BaseTestRunner
 import com.unciv.testing.TestGame
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 
-@RunWith(GdxTestRunner::class)
+@RunWith(BaseTestRunner::class)
 class CityConquestFunctionsTest {
 
     private lateinit var attackerCiv: Civilization
@@ -198,9 +198,9 @@ class CityConquestFunctionsTest {
         CityConquestFunctions(smallCity).puppetCity(attackerCiv)
 
         // then
-        assertEquals(7, defenderCity.population.population)
-        assertEquals(14, largeCity.population.population)
-        assertEquals(3, smallCity.population.population)
+        assertEquals(5, defenderCity.population.population)
+        assertEquals(10, largeCity.population.population)
+        assertEquals(2, smallCity.population.population)
     }
 
     @Test

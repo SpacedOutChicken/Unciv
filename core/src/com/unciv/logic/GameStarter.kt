@@ -196,7 +196,7 @@ class GameStarter private constructor(
             }
 
             // add all techs to spectators
-            if (civInfo.isSpectator())
+            if (civInfo.isSpectator)
                 for (tech in ruleset.technologies.values)
                     civInfo.addTechSilently(tech.name)
 
@@ -238,7 +238,7 @@ class GameStarter private constructor(
         val ruleSet = gameInfo.ruleset
         val startingEra = gameInfo.gameParameters.startingEra
         val era = ruleSet.eras[startingEra]!!
-        for (civInfo in gameInfo.civilizations.filter { !it.isBarbarian && !it.isSpectator() }) {
+        for (civInfo in gameInfo.civilizations.filter { !it.isBarbarian && !it.isSpectator }) {
             civInfo.addGold((era.startingGold * gameInfo.speed.goldCostModifier).toInt())
             civInfo.policies.addCulture((era.startingCulture * gameInfo.speed.cultureCostModifier).toInt())
         }
@@ -260,7 +260,7 @@ class GameStarter private constructor(
             .shuffled().let { ArrayDeque(it.toList()) }
 
         val civNamesWithStartingLocations =
-            if (existingMap) gameInfo.tileMap.startingLocationsByNation.keys
+            if (existingMap) tileMap.startingLocations.map { it.nation }.toSet()
             else emptySet()
         @LocalState val presetRandomNationsPool = randomNationsPool
             .filter { it.name in civNamesWithStartingLocations }
@@ -282,9 +282,10 @@ class GameStarter private constructor(
             }
             val desiredNumberOfPlayers = (min.coerceAtLeast(nonAICount)..max.coerceAtLeast(nonAICount)).random(rng)
 
-            if (desiredNumberOfPlayers > newGameParameters.players.size) {
-                extraRandomAIPlayers = desiredNumberOfPlayers - newGameParameters.players.size
-            } else if (desiredNumberOfPlayers < newGameParameters.players.size) {
+            val numberOfNonSpectatorPlayers = newGameParameters.players.filter { it.chosenCiv != Constants.spectator }.size
+            if (desiredNumberOfPlayers > numberOfNonSpectatorPlayers) {
+                extraRandomAIPlayers = desiredNumberOfPlayers - numberOfNonSpectatorPlayers
+            } else if (desiredNumberOfPlayers < numberOfNonSpectatorPlayers) {
                 val extraPlayers = newGameParameters.players.size - desiredNumberOfPlayers
                 selectedAIToSkip = newGameParameters.players
                     .filter { it.playerType === PlayerType.AI }
@@ -365,7 +366,7 @@ class GameStarter private constructor(
 
         for (player in chosenPlayers) {
             val civ = Civilization(player.chosenNation)
-            if (civ.isMajorCiv() || civ.isSpectator()) {
+            if (civ.isMajorCiv || civ.isSpectator) {
                 civ.playerType = player.playerType
                 civ.playerId = player.playerId
                 civ.playerMinutesBeforeForceResign = newGameParameters.minutesUntilForceResign
@@ -397,7 +398,7 @@ class GameStarter private constructor(
         // First we get start locations for the major civs, on the second pass the city states (without predetermined starts) can squeeze in wherever
         val civNamesWithStartingLocations = tileMap.startingLocationsByNation.keys
         val bestCivs = allCivs.filter { (!it.isCityState || it.civID in civNamesWithStartingLocations)
-            && !it.isSpectator()}
+            && !it.isSpectator}
         val bestLocations = getStartingLocations(bestCivs, landTilesInBigEnoughGroup, startScores)
         for ((civ, tile) in bestLocations) {
             // A nation can have multiple marked starting locations, of which the first pass may have chosen one
@@ -428,7 +429,7 @@ class GameStarter private constructor(
         val startingEra = gameInfo.gameParameters.startingEra
         val settlerLikeUnits = ruleset.units.filter { it.value.isCityFounder() }
 
-        for (civ in gameInfo.civilizations.filter { !it.isBarbarian && !it.isSpectator() }) {
+        for (civ in gameInfo.civilizations.filter { !it.isBarbarian && !it.isSpectator }) {
             val startingLocation = startingLocations[civ]!!
 
             removeAncientRuinsNearStartingLocation(startingLocation)
@@ -457,7 +458,7 @@ class GameStarter private constructor(
         // Add extra units granted by difficulty
         startingUnits.addAll(when {
             civ.isHuman() -> gameInfo.getDifficulty().playerBonusStartingUnits
-            civ.isMajorCiv() -> gameInfo.getDifficulty().aiMajorCivBonusStartingUnits
+            civ.isMajorCiv -> gameInfo.getDifficulty().aiMajorCivBonusStartingUnits
             else -> gameInfo.getDifficulty().aiCityStateBonusStartingUnits
         })
 
@@ -531,13 +532,12 @@ class GameStarter private constructor(
         // We want to  distribute starting locations fairly, and thus not place anybody on a small island
         // - unless necessary. Old code would only consider landmasses >= 20 tiles.
         // Instead, take continents until >=90% total area or everybody can get their own island
-        val orderedContinents = tileMap.continentSizes.asSequence().sortedByDescending { it.value }.toList()
         val totalArea = tileMap.continentSizes.values.sum()
         var candidateArea = 0
         val candidateContinents = HashSet<Int>()
-        for ((index, continentSize) in orderedContinents.withIndex()) {
-            candidateArea += continentSize.value
-            candidateContinents.add(continentSize.key)
+        for ((index, continentId) in tileMap.continentsSortedBySize.withIndex()) {
+            candidateArea += tileMap.continentSizes[continentId]!!
+            candidateContinents.add(continentId)
             if (candidateArea >= totalArea * 0.9f) break
             if (index >= civCount) break
         }
@@ -566,11 +566,12 @@ class GameStarter private constructor(
     private fun getCivsOrderedByAvailableLocations(civs: List<Civilization>): List<Civilization> {
         return civs.shuffled()   // Order should be random since it determines who gets best start
             .sortedBy { civ ->
+                val startBias = civ.nation.getStartBias(ruleset, civ.getGameContextForStartBias())
                 when {
                     civ.civID in tileMap.startingLocationsByNation -> 1 // harshest requirements
-                    civ.nation.startBias.any { it in tileMap.naturalWonders } && !gameSetupInfo.gameParameters.noStartBias -> 2
-                    civ.nation.startBias.contains(Constants.tundra) && !gameSetupInfo.gameParameters.noStartBias -> 3    // Tundra starts are hard to find, so let's do them first
-                    civ.nation.startBias.isNotEmpty() && !gameSetupInfo.gameParameters.noStartBias -> 4 // less harsh
+                    startBias.any { it in tileMap.naturalWonders } && !gameSetupInfo.gameParameters.noStartBias -> 2
+                    startBias.contains(Constants.tundra) && !gameSetupInfo.gameParameters.noStartBias -> 3    // Tundra starts are hard to find, so let's do them first
+                    startBias.isNotEmpty() && !gameSetupInfo.gameParameters.noStartBias -> 4 // less harsh
                     else -> 5  // no requirements
                 }
             }.sortedByDescending { it.isHuman() } // More important for humans to get their start biases!
@@ -638,17 +639,18 @@ class GameStarter private constructor(
         if (gameSetupInfo.gameParameters.noStartBias) {
             return freeTiles.random(rng)
         }
-        if (civ.nation.startBias.any { it in tileMap.naturalWonders }) {
+        val startBiases = civ.nation.getStartBias(ruleset, civ.getGameContextForStartBias())
+        if (startBiases.any { it in tileMap.naturalWonders }) {
             // startPref wants Natural wonder neighbor: Rare and very likely to be outside getDistanceFromEdge
             val wonderNeighbor = tileMap.values.asSequence()
-                .filter { it.isNaturalWonder() && it.naturalWonder!! in civ.nation.startBias }
+                .filter { it.isNaturalWonder() && it.naturalWonder!! in startBiases }
                 .sortedByDescending { startScores[it] }
                 .firstOrNull()
             if (wonderNeighbor != null) return wonderNeighbor
         }
 
         var preferredTiles = freeTiles.toList()
-        for (startBias in civ.nation.startBias) {
+        for (startBias in startBiases) {
             preferredTiles = when {
                 startBias.equalsPlaceholderText("Avoid []") -> {
                     val tileToAvoid = startBias.getPlaceholderParameters()[0]

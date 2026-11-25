@@ -237,7 +237,7 @@ class QuestManager : IsPartOfGameInfoSerialization {
             return
 
         @Suppress("DEPRECATION") // We want a Sequence
-        val majorCivs = civ.getKnownCivs().filter { it.isMajorCiv() && !it.isAtWarWith(civ) } // A Sequence - fine because the count below can be different for each Quest
+        val majorCivs = civ.getKnownCivs().filter { it.isMajorCiv && !it.isAtWarWith(civ) } // A Sequence - fine because the count below can be different for each Quest
         @Readonly fun Quest.isAssignable() = majorCivs.count { civ -> isQuestValid(this, civ) } >= minimumCivs
         val assignableQuests = getQuests {
             it.isGlobal() && it.isAssignable()
@@ -279,10 +279,10 @@ class QuestManager : IsPartOfGameInfoSerialization {
             && civ.cityStateFunctions.getNumThreateningBarbarians() >= 2) {
 
             civ.forEachKnownCiv {
-                if (it.isMajorCiv()
-                    && it.isAlive()
-                    && !it.isAtWarWith(civ)
-                    && it.getProximity(civ) <= Proximity.Far
+                if (!it.isMajorCiv
+                    || !it.isAlive()
+                    || it.isAtWarWith(civ)
+                    || it.getProximity(civ) > Proximity.Far
                 ) return@forEachKnownCiv
                 it.addNotification(
                     "[${civ.civName}] is being invaded by Barbarians! Destroy Barbarians near their territory to earn Influence.",
@@ -339,7 +339,7 @@ class QuestManager : IsPartOfGameInfoSerialization {
         return false
     }
 
-    private fun assignNewQuest(quest: Quest, assignees: Iterable<Civilization>) {
+    fun assignNewQuest(quest: Quest, assignees: Iterable<Civilization>) {
         val turn = civ.gameInfo.turns
 
         for (assignee in assignees) {
@@ -365,8 +365,8 @@ class QuestManager : IsPartOfGameInfoSerialization {
 
     /** Returns true if [civ] can assign a quest to [challenger] */
     @Readonly
-    private fun canAssignAQuestTo(challenger: Civilization): Boolean {
-        return !challenger.isDefeated() && challenger.isMajorCiv() &&
+    fun canAssignAQuestTo(challenger: Civilization): Boolean {
+        return !challenger.isDefeated() && challenger.isMajorCiv &&
                 civ.knows(challenger) && !civ.isAtWarWith(challenger)
     }
 
@@ -560,13 +560,13 @@ class QuestManager : IsPartOfGameInfoSerialization {
     fun wasAttackedBy(attacker: Civilization) {
         // Set target number units to kill
         val totalMilitaryUnits = attacker.units.getCivUnits().count { !it.isCivilian() }
-        val unitsToKill = (totalMilitaryUnits / 4).coerceAtMost(3)
+        val unitsToKill = (totalMilitaryUnits / 4).coerceAtLeast(3)
         unitsToKillForCiv[attacker.civID] = unitsToKill
 
         // Ask for assistance
         val location = civ.getCapital(firstCityIfNoCapital = true)?.location
         civ.forEachKnownCiv { thirdCiv ->
-            if (!thirdCiv.isMajorCiv() || thirdCiv.isDefeated() || thirdCiv.isAtWarWith(civ))
+            if (!thirdCiv.isMajorCiv || thirdCiv.isDefeated() || thirdCiv.isAtWarWith(civ))
                 return@forEachKnownCiv
             notifyAskForAssistance(thirdCiv, attacker.civID, unitsToKill, location?.toHexCoord())
         }

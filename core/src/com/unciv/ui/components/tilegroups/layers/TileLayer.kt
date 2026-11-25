@@ -2,7 +2,7 @@ package com.unciv.ui.components.tilegroups.layers
 
 import com.badlogic.gdx.scenes.scene2d.Actor
 import com.badlogic.gdx.scenes.scene2d.ui.Image
-import com.unciv.logic.civilization.Civilization
+import com.unciv.view.CivView
 import com.unciv.logic.map.tile.Tile
 import com.unciv.models.tilesets.TileSetCache
 import com.unciv.ui.components.tilegroups.TileGroup
@@ -10,7 +10,6 @@ import com.unciv.ui.components.tilegroups.TileSetStrings
 
 abstract class TileLayer(val tileGroup: TileGroup, val size: Float) {
 
-    val tile: Tile = tileGroup.tile
     val strings: TileSetStrings = tileGroup.tileSetStrings
 
     /** Absolute X of the tile origin in the parent TileMapLayer. 0 until attachTo() is called. */
@@ -70,7 +69,7 @@ abstract class TileLayer(val tileGroup: TileGroup, val size: Float) {
      */
     fun Image.setHexagonSize(scale: Float? = null, tileLocal: Boolean = false): Image {
         this.setSize(tileGroup.hexagonImageWidth, this.height * tileGroup.hexagonImageWidth / this.width)
-        this.setOrigin(tileGroup.hexagonImageOrigin.first, tileGroup.hexagonImageOrigin.second)
+        this.setOrigin(tileGroup.hexagonImageOriginX, tileGroup.hexagonImageOriginY)
         val baseX = if (tileLocal) 0f else tileX
         val baseY = if (tileLocal) 0f else tileY
         this.x = baseX + tileGroup.hexagonImagePosition.first
@@ -79,10 +78,22 @@ abstract class TileLayer(val tileGroup: TileGroup, val size: Float) {
         return this
     }
 
-    fun isViewable(viewingCiv: Civilization) = tileGroup.isViewable(viewingCiv)
+    fun isViewable(viewingCiv: CivView?) = viewingCiv == null || tileGroup.isViewable(viewingCiv)
 
-    fun update(viewingCiv: Civilization?) {
-        doUpdate(viewingCiv)
+    /** Hash of everything [doUpdate] reads. If it is unchanged since the last update, [doUpdate] is skipped.
+     *  `null` means "unknown" - always update. Must cover ALL inputs of [doUpdate], or the layer will go stale. */
+    protected open fun getUpdateKey(viewingCiv: CivView?): Long? = null
+    private var lastUpdateKey: Long? = null
+
+    /** Forces the next [update] to run [doUpdate], e.g. after something mutated our actors outside of [doUpdate] */
+    fun invalidate() { lastUpdateKey = null }
+
+    fun update(viewingCiv: CivView?) {
+        val key = getUpdateKey(viewingCiv)
+        if (key == null || key != lastUpdateKey) {
+            doUpdate(viewingCiv)
+            lastUpdateKey = key
+        }
         determineVisibility()
     }
 
@@ -90,7 +101,7 @@ abstract class TileLayer(val tileGroup: TileGroup, val size: Float) {
         isVisible = _ownedActors?.isNotEmpty() == true
     }
 
-    protected abstract fun doUpdate(viewingCiv: Civilization?)
+    protected abstract fun doUpdate(viewingCiv: CivView?)
 
     /** Called by TileMapLayer.add() — offsets pre-buffered images from local → absolute coords. */
     internal fun attachTo(mapLayer: TileMapLayer<*>, x: Float, y: Float) {
